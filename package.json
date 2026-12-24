@@ -1,0 +1,6 @@
+{
+  "name": "sbi-rate-monitor",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" }
+}

@@ -1,0 +1,68 @@
+name: Monitor SBI rate
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"   # every 15 min, avoiding the busy start of the hour
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: What to do
+        type: choice
+        default: run
+        options: [run, check-only, test-email, manual]
+      bid:
+        description: "manual mode only: INR BID"
+        required: false
+      offer:
+        description: "manual mode only: INR OFFER"
+        required: false
+
+concurrency:
+  group: sbi-monitor
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write   # lets the run re-enable its own schedule (60-day inactivity rule)
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Run monitor
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+          MODE: ${{ inputs.mode || 'run' }}
+          BID: ${{ inputs.bid }}
+          OFFER: ${{ inputs.offer }}
+        run: |
+          case "$MODE" in
+            check-only) python -m monitor.main --check-only ;;
+            test-email) python -m monitor.main --test-email ;;
+            manual)     python -m monitor.main --manual "$BID" "$OFFER" ;;
+            *)          python -m monitor.main ;;
+          esac
+      - name: Keep the raw page for inspection
+        if: inputs.mode == 'check-only' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbi-page
+          path: sbi-page.html
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Keep schedule enabled
+        if: always() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/monitor.yml/enable" || true
