@@ -1,4 +1,6 @@
 {
+  "framework": null,
+  "installCommand": "",
   "outputDirectory": "public",
   "headers": [
     {
